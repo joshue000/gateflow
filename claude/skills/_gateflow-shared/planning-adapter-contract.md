@@ -132,5 +132,11 @@ Three places that do bite:
 
 ## Adding a second backend
 
-New file `adapters/planning-<name>.sh` implementing the same seven ops. Flip
-`.gateflow/config.json`'s `planning.backend` — no skill changes.
+New file `adapters/planning-<name>.sh` implementing the same seven ops, then flip
+`.gateflow/config.json`'s `planning.backend`.
+
+**The second half of that is not wired up yet.** The skills still name `planning-jira.sh` directly at
+14 call sites and none of them reads `planning.backend`, so flipping it today does not reach them.
+Two key patterns are Jira-shaped too: `gateflow-implement/SKILL.md:17` rejects a key that isn't
+`^[A-Z]+-\d+$`, and `gateflow-ship/SKILL.md:23` yields `null` for anything else. Tracked as #57 and
+#54. Until those land, treat this section as the intended design rather than current behaviour.
