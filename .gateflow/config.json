@@ -9,10 +9,10 @@
     }
   },
   "planning": {
-    "backend": "jira",
+    "backend": "github",
     "settings": {
-      "site": "josue-am95.atlassian.net",
-      "projectKey": "GTF"
+      "repo": "joshue000/gateflow",
+      "statusLabelPrefix": "status:"
     }
   },
   "sddPersistence": "openspec",
@@ -36,5 +36,9 @@
     "activeWork": ["In Progress"],
     "inReview": ["In Review"],
     "done": ["Done"]
+  },
+  "githubStatusCandidates": {
+    "activeWork": ["status:in-progress"],
+    "inReview": ["status:in-review"]
   }
 }

@@ -355,4 +355,45 @@ Reason: Comment-only fix — bypass 7's own heading said "round 6's dedicated ad
         file is recorded here regardless of size or content type — precedent already set by the
         2026-09-14 14:08 entry (a comment-only artifact removal).
 -->
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: Josue — explicit, standalone sign-off in chat ("dale, aprobado, 10 horas por semana,
+               firmo el flip del config"), naming this config change specifically after the exact
+               before/after was presented. Not inferred from a broader approval.
+Date: 2026-12-09
+Files: .gateflow/config.json
+Reason: Migrates this repo's own planning backend from Jira to GitHub Issues. The Jira work-item data
+        for both josue-am95.atlassian.net projects (GTF and FTE) was deleted and is unrecoverable —
+        the project shells still list via `acli jira project list`, but every `workitem view` returns
+        "Issue does not exist or you do not have permission to see it" (verified against GTF-1, GTF-4,
+        FTE-1/2/3). gateflow dogfoods its own SDLC, so with no readable tracker this repo could not run
+        gateflow-plan/implement/ship against its own work at all.
+
+        Applied change, exactly: planning.backend "jira" -> "github"; planning.settings replaced from
+        {site, projectKey} to {repo: "joshue000/gateflow", statusLabelPrefix: "status:"}; new top-level
+        githubStatusCandidates {activeWork: ["status:in-progress"], inReview: ["status:in-review"]}.
+        The retired Jira values are preserved here for the record: site "josue-am95.atlassian.net",
+        projectKey "GTF". jiraStatusCandidates is deliberately LEFT IN PLACE — removing it is a cleanup
+        outside the scope of what was signed off, and it is inert while planning.backend is "github".
+
+        No-weakening analysis (required by CLAUDE.md's rule that no change to a protected file may
+        bypass or weaken another rule in the set): this change touches only the planning-backend
+        selection. It does not alter peRoster.fallback or any peRoster.pathRules entry — notably the
+        rules routing .claude/settings.json, .gateflow/config.json, CLAUDE.md, **/SKILL.md,
+        **/agents/*.md and **/pe-agent-template.md to pe-governance are untouched, so every protected
+        file keeps its governance reviewer. It does not touch .claude/settings.json's ask rules, the
+        protect-self-amendment.sh hook, or the set of six protected files. The replacement backend is
+        additive, not a loosening: adapters/planning-github.sh implements the same seven ops under the
+        same contract, including the same fail-closed ensure-account discipline (it compares
+        `gh repo view --json nameWithOwner` against planning.settings.repo and refuses on mismatch,
+        never auto-switching — the same rule planning-jira.sh applies to acli's active site).
+
+        Application note: protect-self-amendment.sh correctly REFUSED the agent's Edit call against
+        this file ("requires explicit human sign-off, logged in claude/agents/GOVERNANCE-LOG.md"), so
+        the repo owner applies the edit directly. That refusal is the hook working as designed, not a
+        defect. No "commit hash to follow" placeholder is used here on purpose: that placeholder was
+        left unfilled four separate times in this log's history (see the 6970705 and 17586b0 backfill
+        entries, which flag the 3rd and 4th occurrence), so this entry is instead committed together
+        with the config change it describes, making git history the citation directly.
+-->
 ```
