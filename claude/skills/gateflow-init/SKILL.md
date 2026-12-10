@@ -43,10 +43,14 @@ ask defaultBaseBranch (default "main")
 ## Phase 2 — Planning (Jira)
 
 ```
-ask: Jira site (e.g. yoursite.atlassian.net), project key
-bash _gateflow-shared/adapters/planning-jira.sh ensure-account <site>
+ask: planning backend (jira | github)
+  jira:   ask Jira site (e.g. yoursite.atlassian.net), project key
+  github: ask repo (owner/name) and account (the gh login that must be active)
+adapter = _gateflow-shared/adapters/planning-{backend}.sh
+bash $adapter ensure-account
 if it fails:
-  🛑 show its exact message — tell the user to `acli jira auth login` / `auth switch` first, then retry
+  🛑 show its exact message — tell the user to switch accounts first (`acli jira auth switch` /
+     `gh auth switch`), never auto-switch, then retry
   do NOT proceed past this without a passing ensure-account
 ```
 
@@ -112,7 +116,7 @@ write ~/.claude/agents/pe-{stack}.md
 🟡 offer: "Create a throwaway ticket now to read your real status names (recommended)" | "I'll tell you myself"
 
 if create throwaway:
-  bash _gateflow-shared/adapters/planning-jira.sh create-ticket --type Task \
+  bash $adapter create-ticket --type Task \
     --summary "gateflow-init: status verification" --description-file <empty tmpfile>
   # NOTE: acli's own create/delete both worked live for a single issue in testing; if delete is
   # ever blocked by a safety classifier, tell the user the exact key and ask them to remove it.
