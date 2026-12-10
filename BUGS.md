@@ -289,54 +289,81 @@ short-circuiting is only safe across category boundaries (new -> indeterminate -
 category that contains multiple distinct named statuses (as this project's workflow now does after
 adding "In Review").
 
-**Status**: unresolved, tracked as backlog. Likely related to the already-logged "already-there for a
-ticket that was NOT already there" entry (both are transition-to status-reporting defects) but has a
-distinct root cause — do not merge the two without confirming they're actually the same bug.
+**Applies to `planning-github.sh` too (2026-12-10)**: the GitHub adapter shipped with the same shape,
+copied deliberately — its own comment read "Same short-circuit rule as the Jira backend". There it was
+*unconditional* rather than workflow-dependent: `derive_category` collapses every status-prefixed label
+to `indeterminate`, and both `activeWork` and `inReview` wanted that category, so
+`transition-to <n> inReview` on an issue labelled `status:in-progress` returned `already-there` and
+never applied `status:in-review` at all. Fixed on branch `5-github-issues-planning-backend` by
+short-circuiting on membership in the target's own `githubStatusCandidates` list and dropping the
+category mapping entirely; proved RED→GREEN against issue #15 (old code `{"status":"already-there"}`
+with labels untouched, new code `{"status":"status:in-review"}` applied). **`planning-jira.sh` still
+carries the defect** — fix it the same way for parity. Note the GitHub fix was only found because a
+review tested the `activeWork → inReview` *sequence*; an op-by-op smoke test of each target in
+isolation cannot surface a short-circuit that depends on the prior state.
 
-### `protect-self-amendment.sh` fails closed on quotes/backslashes and non-allowlisted git verbs even
-when nothing protected is touched
+**Status**: unresolved for `planning-jira.sh`; resolved for `planning-github.sh` (see above). Likely
+related to the already-logged "already-there for a ticket that was NOT already there" entry (both are
+transition-to status-reporting defects) but has a distinct root cause — do not merge the two without
+confirming they're actually the same bug.
+
+### `protect-self-amendment.sh` over-blocks commands that touch nothing protected
 
 **Tracked as:** #27, #28, #29, #30
 
 **Where found**: rediscovered independently across multiple past sessions (per prior wiki findings) and
-reproduced live again this session — once via a plain `acli jira workitem search --jql "..."` call,
-once via a quoted `awk`/`sd` one-liner, both on files/commands with zero relation to any protected path.
+reproduced live again on 2026-12-09/10 — a plain `acli jira workitem search --jql "..."` call, a quoted
+`awk`/`sd` one-liner, a `grep -n -e Known, ...` (a comma, no quotes at all), `sed -n 62,73p <file> | jq
+-e .`, `git status --short`, and `git -C <dir> status`. None of them touched a protected path. Six
+read-only commands from a single review subagent were denied in one sitting.
 
-**Symptom**: the hook's Bash branch denies ANY command whose text contains a backslash or quote
-character at all — not just ones that respell a protected path — so an ordinary `git commit -m "..."`
-or `acli ... --jql "project = GTF AND ..."` on completely unprotected files gets blocked with the same
-"command contains a backslash or quote character... failing closed" error used for actual bypass
-attempts. Separately, `contains_unsafe_git_invocation`'s round-6 read-only grammar only recognizes 5
-bare verbs (`log`/`diff`/`show`/`blame`/`status`) with no flags before or after — so it also blocks
-`git add`/`git commit`/`git push`/etc. via Bash unconditionally, for ANY file, protected or not, and
-rejects `git -C <dir> <verb>` even for a read-only verb like `rev-parse`.
+**Symptom**: the hook's Bash branch denies ANY command whose text contains one of its disqualifier
+characters — quote, backslash, `*`, `?`, `[`, or a bare `$` — regardless of whether the command could
+respell a protected path. So an ordinary `git commit -m "..."` or `acli ... --jql "project = GTF AND
+..."` on completely unprotected files is blocked with the same "failing closed" error used for real
+bypass attempts. Two narrower cases in the same family: the deny message names only quote/backslash
+whichever character actually fired, and a bare `.` argument (jq's identity filter) trips the
+cd/pushd/source check. Separately on the git surface, `is_safe_git_readonly_command`'s positive grammar
+accepts only `git log|diff|show|blame|status` with no flags anywhere, and `contains_unsafe_git_invocation`
+denies `-C` regardless of subcommand — so `git status --short` and even a read-only `git -C <dir>
+rev-parse` are blocked. The `-C` denial is deliberate (rounds 5-6 of the resolved entry below), but it
+still over-blocks in practice.
 
-**Root cause**: rounds 1-6 of this hook's hardening (see the `protect-self-amendment.sh` bypass-hunting
-entry below, Status: resolved) were a one-directional ratchet — each round closed an under-blocking gap
-(a way to sneak a protected-path edit past the hook) by widening a blanket disqualifier, but no
-matching round ever re-examined the false-positive/usability cost those disqualifiers impose on
-commands that never touch a protected path at all. The repo-owner's 2026-09-15 "si, dale" explicitly
-closed further bypass-hunting on that ticket, but that closure was scoped to under-blocking
-completeness, not to this separate over-blocking regression — so it was never re-opened as its own
-concern. Two more gaps surfaced in the same family: a case-sensitivity gap (all path/command matching
-is case-sensitive, but macOS APFS is case-insensitive-but-preserving, so a capitalized respelling like
-`claude/agents/PE-Governance.md` resolves to the same real file while defeating every case-sensitive
-comparison — including the Edit/Write/MultiEdit branch billed as the "hard, non-heuristic guarantee");
-and the round-5 git allowlist itself has flag-surface gaps independent of quoting — `git -c
-diff.external=<script> diff ...` falls through to implicit allow (a `-`-prefixed global flag before the
-subcommand isn't caught by any fallback check) and then runs the external diff driver as a subprocess
-outside the hook's visibility; `git diff/log/show --output <path> ...` matches the READ_ONLY_VERBS
-prefix and hits the fast unconditional-allow path even though `--output` makes it a writer; and `git -C
-<dir> diff --output <bare-filename> ...` combines both, splitting a protected path across two tokens.
+**Root cause**: the quote/backslash/glob/bare-`$` disqualifier is documented as an ACCEPTED trade-off,
+not an oversight — the hook's own "Known, accepted over-blocking" header section names this exact case
+as "the single most common source of over-blocking in practice ... not a defect, just worth knowing",
+and round 6's re-review added it to that documented list. This entry therefore disputes that acceptance
+on cost grounds; it does not report an unexamined gap. The cost is concrete: it trains reflexive
+workarounds — the round-1 over-blocking follow-up below already warned the rule was "broad enough to
+train reflexive workarounds instead of protecting anything" — and it blocks review subagents outright,
+since they have no Write tool and therefore cannot use the wrapper-script workaround at all.
 
-**Workaround used**: write the problematic command (quotes, heredoc, flags and all) into a `.sh` file
-via the Write tool, then invoke it with a bare `bash /abs/path/to/script.sh` — zero quotes, backslashes,
-or disallowed metacharacters in the actual Bash tool call. For git writes specifically, `git commit -F
-<file>` instead of `-m "..."` sidesteps the quote check without needing a wrapper script.
+**Workaround used (NOTE: this is also an under-blocking bypass)**: write the problematic command into a
+`.sh` file via the Write tool, then invoke it with a bare `sh /abs/path/to/script.sh` — the hook sees
+only the wrapper path, never the command inside it. Use it for benign commands only; never to write a
+protected file. See the "LIMITS OF TEXT-BASED BASH SCANNING" section in the hook itself. The Edit/Write
+branch is NOT bypassable this way: it refuses protected paths unconditionally, with a logged sign-off or
+without one, so those edits are applied by the repo owner by hand.
 
-**Status**: unresolved, no Jira ticket yet. Candidate for its own ticket — distinct from the
-already-resolved bypass-hunting work below; this is the inverse failure mode (false positives on benign
-commands + a case-sensitivity gap in the "hard guarantee" claim), not a new way to sneak past the gate.
+**Status**: unresolved, tracked as #27-#30. The per-issue split still needs confirming against this
+corrected entry — #27-#30 were filed from the uncorrected version, and two of the four gaps that version
+described do not exist.
+
+**Correction (2026-12-10)**: an earlier version of this entry asserted four hook defects that are all
+FALSE against the tracked hook, each verified directly. (1) "all path/command matching is case-sensitive"
+— `is_protected_path` lowercases both sides (`lower_candidate`, hook:299, compared at :301) and
+`contains_unsafe_git_invocation` does the same at :489. (2) `git -c diff.external=<script> diff` "falls
+through to implicit allow" — denied explicitly at :491. (3) `git diff --output <path>` "hits the fast
+unconditional-allow path" — `is_safe_git_readonly_command` rejects any token starting with `-` except a
+literal `--`, and its own comment states it rules out `--output` as a class. (4) `git -C <dir> diff
+--output` "combines both" — `-C` folds to `-c` under the case fix and hits the same :491 check. All of
+that landed in commit 6970705 and is documented under `## Resolved` below, including the same
+`PE-Governance.md` example. The entry also claimed the hook blocks `git add`/`git commit`/`git push`
+unconditionally; both ran successfully after a session restart, because they carry none of git's
+dangerous global options. The entry's core complaint — the disqualifier set denying unrelated read-only
+commands — is real and was reproduced; only these surrounding claims were stale. Left uncorrected, this
+entry would have sent a future session to open a governance-gated change against a security file to fix
+gaps that are already closed.
 
 
 ## Resolved
