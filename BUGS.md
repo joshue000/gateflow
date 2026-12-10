@@ -313,26 +313,33 @@ confirming they're actually the same bug.
 
 **Where found**: rediscovered independently across multiple past sessions (per prior wiki findings) and
 reproduced live again on 2026-12-09/10 — a plain `acli jira workitem search --jql "..."` call, a quoted
-`awk`/`sd` one-liner, a `grep -n -e Known, ...` (a comma, no quotes at all), `sed -n 62,73p <file> | jq
--e .`, `git status --short`, and `git -C <dir> status`. None of them touched a protected path. Six
-read-only commands from a single review subagent were denied in one sitting.
+`awk`/`sd` one-liner, `sed -n 62,73p <file> | jq -e .` (the bare `.`), and `git -C <dir> status`. None
+of those four touched a protected path. A fifth, a read-only `grep -n -e Known,
+.claude/hooks/protect-self-amendment.sh`, was also denied — but by the protected-path rule, because the
+path sits in its argument list, so that one is the rule working as designed rather than over-blocking.
+Five read-only commands from a single review subagent were denied in one sitting.
 
 **Symptom**: the hook's Bash branch denies ANY command whose text contains one of its disqualifier
 characters — quote, backslash, `*`, `?`, `[`, or a bare `$` — regardless of whether the command could
 respell a protected path. So an ordinary `git commit -m "..."` or `acli ... --jql "project = GTF AND
 ..."` on completely unprotected files is blocked with the same "failing closed" error used for real
-bypass attempts. Two narrower cases in the same family: the deny message names only quote/backslash
-whichever character actually fired, and a bare `.` argument (jq's identity filter) trips the
-cd/pushd/source check. Separately on the git surface, `is_safe_git_readonly_command`'s positive grammar
-accepts only `git log|diff|show|blame|status` with no flags anywhere, and `contains_unsafe_git_invocation`
-denies `-C` regardless of subcommand — so `git status --short` and even a read-only `git -C <dir>
-rev-parse` are blocked. The `-C` denial is deliberate (rounds 5-6 of the resolved entry below), but it
-still over-blocks in practice.
+bypass attempts. Two narrower cases in the same family: the deny message names only quote/backslash even
+when a glob or a bare `$` is what actually fired (hook:566), and a bare `.` argument (jq's identity
+filter) trips the cd/pushd/source check. Separately on the git surface,
+`is_safe_git_readonly_command`'s positive grammar accepts only `git log|diff|show|blame|status` with no
+flags anywhere, so a flagged read-only git command forfeits the fast-allow path — that alone is not a
+deny, and `git status --short` does run. What denies is `contains_unsafe_git_invocation` plus
+`contains_cd_token`, which reject `-C` regardless of subcommand, so a read-only `git -C <dir> rev-parse`
+is blocked outright. The `-C` denial is deliberate (round 6's git-flag fix plus round 3's re-review,
+which generalized `-C` to any command — see the resolved entry below), but it still over-blocks in
+practice.
 
-**Root cause**: the quote/backslash/glob/bare-`$` disqualifier is documented as an ACCEPTED trade-off,
-not an oversight — the hook's own "Known, accepted over-blocking" header section names this exact case
+**Root cause**: the quote/backslash half of the disqualifier is documented as an ACCEPTED trade-off,
+not an oversight — the hook's own "Known, accepted over-blocking" header section names that exact case
 as "the single most common source of over-blocking in practice ... not a defect, just worth knowing",
-and round 6's re-review added it to that documented list. This entry therefore disputes that acceptance
+and round 6's re-review added it to that documented list. The glob and bare-`$` characters were added to
+`contains_disallowed_escape_char` later, by bypass 7, and were never added to that section, so for those
+two the acceptance was never recorded at all. This entry therefore disputes that acceptance
 on cost grounds; it does not report an unexamined gap. The cost is concrete: it trains reflexive
 workarounds — the round-1 over-blocking follow-up below already warned the rule was "broad enough to
 train reflexive workarounds instead of protecting anything" — and it blocks review subagents outright,
@@ -359,11 +366,26 @@ literal `--`, and its own comment states it rules out `--output` as a class. (4)
 --output` "combines both" — `-C` folds to `-c` under the case fix and hits the same :491 check. All of
 that landed in commit 6970705 and is documented under `## Resolved` below, including the same
 `PE-Governance.md` example. The entry also claimed the hook blocks `git add`/`git commit`/`git push`
-unconditionally; both ran successfully after a session restart, because they carry none of git's
-dangerous global options. The entry's core complaint — the disqualifier set denying unrelated read-only
-commands — is real and was reproduced; only these surrounding claims were stale. Left uncorrected, this
-entry would have sent a future session to open a governance-gated change against a security file to fix
-gaps that are already closed.
+unconditionally. It does not block them as git commands: unflagged, unquoted forms run, because the
+narrowed `contains_unsafe_git_invocation` denies only git's dangerous global options. A quoted
+`git commit -m "..."` — the form this repo's own commit convention requires — still denies, on the
+quote/backslash rule above rather than on anything git-specific. The entry's core complaint — the
+disqualifier set denying unrelated read-only commands — is real and was reproduced; only these
+surrounding claims were stale. Left uncorrected, this entry would have sent a future session to open a
+governance-gated change against a security file to fix gaps that are already closed.
+
+**Correction (2026-12-10, second pass)**: the correction above introduced three false claims of exactly
+the class it was written to retract, found by Round 2 review of the commit that added it and each
+re-verified against the tracked hook. (a) It credited a "session restart" for `git add`/`git commit`
+starting to pass, implying the hook's behavior changes between sessions. It does not: a quoted read-only
+command was denied again after that restart, so those two pass only because they contain no quote.
+(b) `git status --short` was listed as denied and an inference was built on it; it is not denied —
+failing the positive grammar forfeits only the fast-allow path, and the command falls through to allow.
+(c) The `grep -n -e Known, ...` denial was attributed to the comma; a comma only fails the fast path, and
+the real cause was the protected-path rule, because that grep targeted the hook itself — which also
+falsified the claim that none of the examples touched a protected path. The stated count was six denied
+commands and is five. The durable lesson is in `claude/agents/GOVERNANCE-LOG.md`: a claim that an
+artifact says or does X has to quote the artifact, not describe it.
 
 
 ## Resolved
