@@ -22,13 +22,30 @@ expected_repo=$(jq -r '.planning.settings.repo' "$CONFIG")
 # exclusive — transition-to removes the others when it adds one.
 status_prefix=$(jq -r '.planning.settings.statusLabelPrefix // "status:"' "$CONFIG")
 
+expected_account=$(jq -r '.planning.settings.account' "$CONFIG")
+[ -n "$expected_account" ] && [ "$expected_account" != "null" ] \
+  || die "planning.settings.account missing from $CONFIG — expected the gh login that must be active, see config-schema.md"
+
+# This is an ACCOUNT-identity gate, per the contract's ensure-account section: the
+# risk is a work/personal gh login being active, not the wrong checkout. `gh repo
+# view` alone cannot see that — without --repo it resolves cwd's remote, and on a
+# PUBLIC repo it succeeds for any authenticated account. So compare the login.
 ensure_account() {
-  local active_repo
+  local active_login active_repo
   gh auth status >/dev/null 2>&1 || die "gh is not authenticated — run 'gh auth login'"
-  active_repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) \
-    || die "gh repo view failed — not inside a GitHub remote, or no access to $expected_repo"
+  active_login=$(gh api user --jq .login 2>/dev/null) \
+    || die "gh api user failed — cannot identify the active account, refusing to proceed"
+  case "$active_login" in
+    ''|null) die "gh api user returned no login — refusing to proceed" ;;
+  esac
+  [ "$active_login" = "$expected_account" ] \
+    || die "gh is authenticated as '$active_login', this project needs '$expected_account' — run 'gh auth switch' first (never auto-switched, see planning-adapter-contract.md)"
+  # Reachability of the CONFIGURED repo, not of cwd's remote — every other op
+  # passes --repo "$expected_repo", so that is the thing that must be reachable.
+  active_repo=$(gh repo view "$expected_repo" --json nameWithOwner --jq .nameWithOwner 2>/dev/null) \
+    || die "gh repo view $expected_repo failed — '$active_login' has no access to it"
   [ "$active_repo" = "$expected_repo" ] \
-    || die "the current repo resolves to '$active_repo', this project needs '$expected_repo' — never auto-switched, see planning-adapter-contract.md"
+    || die "gh resolved '$expected_repo' to '$active_repo' — refusing to proceed"
 }
 
 # Issue numbers are the keys. Accept "#4" and "4" alike; reject anything else
@@ -85,9 +102,12 @@ case "$op" in
     key=$(normalize_key "${1:-}"); target="${2:-}"
     [ -n "$target" ] || die "transition-to requires <KEY> <semanticTarget>"
 
+    # Validate the target only. It is deliberately NOT mapped to a statusCategory:
+    # activeWork and inReview both collapse to "indeterminate", so a category is
+    # not enough to tell them apart. $target indexes githubStatusCandidates below,
+    # and this case is what confines it to a known key.
     case "$target" in
-      activeWork|inReview) want_category="indeterminate" ;;
-      done) want_category="done" ;;
+      activeWork|inReview|done) ;;
       *) die "transition-to: unknown semantic target '$target' — expected activeWork|inReview|done" ;;
     esac
 
@@ -98,9 +118,8 @@ case "$op" in
     current_label=$(first_status_label "$labels")
     category=$(derive_category "$state" "$current_label")
 
-    # Same short-circuit rule as the Jira backend: already at the target category,
-    # or already past it (done when indeterminate was asked for).
-    if [ "$category" = "$want_category" ] || { [ "$want_category" = "indeterminate" ] && [ "$category" = "done" ]; }; then
+    # A closed issue is past every indeterminate target, and `done` is terminal.
+    if [ "$category" = "done" ]; then
       echo '{"status":"already-there"}'
       exit 0
     fi
@@ -119,6 +138,19 @@ case "$op" in
       candidates+=("$line")
     done < <(jq -r ".githubStatusCandidates.${target}[]?" "$CONFIG")
     [ "${#candidates[@]}" -gt 0 ] || die "no githubStatusCandidates.$target configured in $CONFIG"
+
+    # Short-circuit on membership in THIS target's candidate list, never on the
+    # derived category. derive_category collapses every status-prefixed label to
+    # "indeterminate", and both activeWork and inReview want that category — so a
+    # category comparison here reported "already-there" for inReview on an issue
+    # labelled status:in-progress and never applied status:in-review at all. The
+    # Jira backend's equivalent comparison has the same defect (see BUGS.md).
+    for name in "${candidates[@]}"; do
+      if [ -n "$current_label" ] && [ "$current_label" = "$name" ]; then
+        echo '{"status":"already-there"}'
+        exit 0
+      fi
+    done
 
     for name in "${candidates[@]}"; do
       args=(issue edit "$key" --repo "$expected_repo" --add-label "$name")

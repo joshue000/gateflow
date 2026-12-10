@@ -10,7 +10,7 @@ single JSON object to stdout on success, exits non-zero with a one-line error on
 | `transition-to` | `<KEY> <semanticTarget>` | `{"status": "..."}` or a printed manual fallback | State-machine walk — see below |
 | `add-comment` | `<KEY> --body-file F` | `{"ok": true, "id": "..."}` | Leave a trace (branch/PR link), or persist `gateflow-implement`'s plan content — see note below |
 | `update-comment` | `<KEY> --id ID --body-file F` | `{"ok": true}` | Edit a comment previously created via `add-comment`'s returned `id` — e.g. a plan revision, so the ticket shows one up-to-date comment instead of an orphaned stale one plus a new one |
-| `create-ticket` | `--type Epic\|Story --summary S --description-file F [--parent KEY]` | `{"key": "..."}` | Used only by `gateflow-plan` |
+| `create-ticket` | `--type Epic\|Story\|Task --summary S --description-file F [--parent KEY]` | `{"key": "..."}` | `Epic`/`Story` from `gateflow-plan`; `Task` from `gateflow-init`'s throwaway status-verification ticket |
 | `get-children-status` | `<EPIC-KEY>` | `{"done": N, "total": M, "children": [...]}` | Epic progress rollup, used only by `gateflow-plan status` |
 
 ## `ensure-account` — why every op depends on it
@@ -75,15 +75,24 @@ comment was already created — callers should not blindly retry, since a retry 
 
 Implemented via `gh`. Keys are **issue numbers**, not `PROJ-N` — the adapter accepts `4` or `#4` and
 rejects anything non-numeric before it reaches `gh`, so a stale Jira-style key can't resolve to a
-wrong URL. `ensure-account` compares `gh repo view --json nameWithOwner` against
-`planning.settings.repo` and fails closed, same no-auto-switch rule as Jira.
+wrong URL. `ensure-account` compares `gh api user --jq .login` against `planning.settings.account` and
+fails closed, same no-auto-switch rule as Jira, then checks `planning.settings.repo` is reachable as
+that login. The identity comparison is the gate: `gh repo view` alone cannot be one, because without
+`--repo` it resolves the checkout's remote rather than the active account, and on a public repo it
+succeeds for any authenticated login.
 
 ### Synthesizing `statusCategory` from two states
 
 GitHub Issues has only `OPEN`/`CLOSED` — there is no native "in progress". The third category is
-carried by a **label** under `planning.settings.statusLabelPrefix` (default `status:`). Every label
-under that prefix is a mutually exclusive status marker; `transition-to` removes the incumbent when it
-adds a new one.
+carried by a **label** under `planning.settings.statusLabelPrefix` (default `status:`). The first label
+under that prefix is read as the issue's status, and `transition-to` removes that one when it adds
+another; it does not reconcile an issue that already carries two status-prefixed labels.
+
+Because `activeWork` and `inReview` both synthesize to `indeterminate`, `transition-to` must **not**
+short-circuit on the derived category — it compares the current label against the target's own
+`githubStatusCandidates` list instead. Short-circuiting on the category made `inReview` unreachable
+once `activeWork` had been applied; see `BUGS.md`'s `transition-to` short-circuit entry, which still
+applies to `planning-jira.sh`.
 
 | Issue state | `statusCategory` |
 |---|---|
@@ -133,10 +142,18 @@ Three places that do bite:
 ## Adding a second backend
 
 New file `adapters/planning-<name>.sh` implementing the same seven ops, then flip
-`.gateflow/config.json`'s `planning.backend`.
+`.gateflow/config.json`'s `planning.backend`. The skills resolve the adapter per invocation as
+`_gateflow-shared/adapters/planning-{config.planning.backend}.sh`, so a flip reaches all of them with
+no skill edit (#57, #54).
 
-**The second half of that is not wired up yet.** The skills still name `planning-jira.sh` directly at
-14 call sites and none of them reads `planning.backend`, so flipping it today does not reach them.
-Two key patterns are Jira-shaped too: `gateflow-implement/SKILL.md:17` rejects a key that isn't
-`^[A-Z]+-\d+$`, and `gateflow-ship/SKILL.md:23` yields `null` for anything else. Tracked as #57 and
-#54. Until those land, treat this section as the intended design rather than current behaviour.
+Three things a new backend still has to declare, because they are not derivable from the backend name:
+
+- **Its key shape.** `gateflow-implement/SKILL.md` and `gateflow-ship/SKILL.md` each carry a
+  per-backend pattern — jira `^[A-Z]+-\d+$`, github `^#?\d+$`, and a branch-key form (`^([A-Z]+-\d+)`
+  vs `^(\d+)-`). Add a branch for the new backend in both.
+- **Its `<backend>StatusCandidates` map**, plus a schema entry in `schema/config.schema.json` and a row
+  in `config-schema.md`. The schema makes `planning.settings`' required keys conditional on
+  `planning.backend`, so a new backend needs its own `if/then`.
+- **What its `ensure-account` compares.** The contract requires an *account-identity* check, not a
+  workspace check. Jira parses the authenticated `Site:`; GitHub compares `gh api user --jq .login`.
+  Getting this wrong fails open, which is the one failure mode this op exists to prevent.
