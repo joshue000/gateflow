@@ -2,8 +2,9 @@
 name: gateflow-init
 description: >-
   Bootstraps a new project to use gateflow — asks a short Q&A (with suggestions, not blank questions)
-  to write .gateflow/config.json, verifies Jira status names against a real throwaway ticket rather than
-  assuming, generates a specialized PE reviewer agent on demand for any stack that doesn't have one yet,
+  to write .gateflow/config.json, establishes the planning backend's real status names rather than
+  assuming them (a throwaway Jira ticket read back, or the GitHub labels you confirm), generates a
+  specialized PE reviewer agent on demand for any stack that doesn't have one yet,
   and drops a starter CLAUDE.md that references gateflow instead of duplicating its rules, with optional
   engineering principles (universal baseline + stack-specific catalog) offered, never forced. Invoked as
   "/gateflow-init" (full setup) or "/gateflow-init add-pe <stack>" (generate one PE later, standalone).
@@ -40,13 +41,17 @@ ask to confirm the prefill, or provide owner/repo directly if no remote/prefill
 ask defaultBaseBranch (default "main")
 ```
 
-## Phase 2 — Planning (Jira)
+## Phase 2 — Planning backend
 
 ```
 ask: planning backend (jira | github)
   jira:   ask Jira site (e.g. yoursite.atlassian.net), project key
   github: ask repo (owner/name) and account (the gh login that must be active)
 adapter = _gateflow-shared/adapters/planning-{backend}.sh
+
+# Both adapters read their expected identity FROM .gateflow/config.json and refuse outright without
+# it, so the planning block must exist before ensure-account can run. Phase 8 completes this file.
+write .gateflow/config.json holding ONLY {version:1, vcs, planning} from Phases 1-2
 bash $adapter ensure-account
 if it fails:
   🛑 show its exact message — tell the user to switch accounts first (`acli jira auth switch` /
@@ -110,23 +115,38 @@ write ~/.claude/agents/pe-{stack}.md
    least-privilege rule)
 ```
 
-## Phase 6 — Jira status names (verify, never assume)
+## Phase 6 — Planning status names (verify, never assume)
 
 ```
-🟡 offer: "Create a throwaway ticket now to read your real status names (recommended)" | "I'll tell you myself"
+if backend == "jira":
+  🟡 offer: "Create a throwaway ticket now to read your real status names (recommended)" | "I'll tell you myself"
 
-if create throwaway:
-  bash $adapter create-ticket --type Task \
-    --summary "gateflow-init: status verification" --description-file <empty tmpfile>
-  # NOTE: acli's own create/delete both worked live for a single issue in testing; if delete is
-  # ever blocked by a safety classifier, tell the user the exact key and ask them to remove it.
-  read back the created ticket's real status.name → seed activeWork/done candidates from what
-    Jira actually returns (not from any assumed language)
-  delete the throwaway ticket; if delete fails, surface the leftover key plainly, don't hide it
-else:
-  ask the user to state the real status names they see for "not started / in progress / done"
+  if create throwaway:
+    bash $adapter create-ticket --type Task \
+      --summary "gateflow-init: status verification" --description-file <tmpfile, one line of real text>
+    # NOTE: acli's own create/delete both worked live for a single issue in testing; if delete is
+    # ever blocked by a safety classifier, tell the user the exact key and ask them to remove it.
+    read back the created ticket's real status.name → seed activeWork/done candidates from what
+      Jira actually returns (not from any assumed language)
+    delete the throwaway ticket; if delete fails, surface the leftover key plainly, don't hide it
+  else:
+    ask the user to state the real status names they see for "not started / in progress / done"
 
-present the resulting jiraStatusCandidates (activeWork/inReview/done); ask to confirm or edit
+  present the resulting jiraStatusCandidates (activeWork/inReview/done); ask to confirm or edit
+
+elif backend == "github":
+  # No throwaway issue here. GitHub status names are labels YOU choose, not values to discover: a new
+  # issue carries no status label (get-ticket would read back OPEN), the adapter rejects an empty
+  # --description-file, and no adapter op can delete an issue afterwards.
+  prefix = planning.settings.statusLabelPrefix (default "status:")
+  propose githubStatusCandidates = { activeWork: ["{prefix}in-progress"], inReview: ["{prefix}in-review"] }
+    # no `done` key — target `done` closes the issue, it is not a label
+  ask to confirm or edit
+  say plainly that transition-to fails until these labels exist in the repo, and print the commands:
+    gh label create "<activeWork[0]>" --repo <planning.settings.repo>
+    gh label create "<inReview[0]>"   --repo <planning.settings.repo>
+    gh label create "type:epic" / "type:story" / "type:task" --repo <planning.settings.repo>
+  🟡 offer: "Create these labels now" | "Print them and I'll run them"
 ```
 
 ## Phase 7 — Reviewers
@@ -135,12 +155,14 @@ present the resulting jiraStatusCandidates (activeWork/inReview/done); ask to co
 ask: "Any GitHub usernames as default reviewers?" (blank = [] — solo project, no-op downstream)
 ```
 
-## Phase 8 — Write `.gateflow/config.json`
+## Phase 8 — Complete `.gateflow/config.json`
 
 ```
-assemble the object per config.schema.json's shape (version:1, vcs, planning, contentLanguage,
-  sddPersistence, peRoster, reviewers, jiraStatusCandidates)
-write .gateflow/config.json
+merge the remaining keys into the file Phase 2 already wrote — do not recreate it, its planning block
+  is what ensure-account passed against: contentLanguage, sddPersistence, peRoster, reviewers
+if backend == "jira":   add jiraStatusCandidates   {activeWork, inReview, done}
+if backend == "github": add githubStatusCandidates {activeWork, inReview}
+validate the result against schema/config.schema.json; on failure show the message and fix, don't print ✅
 ✅ config written
 ```
 
