@@ -18,9 +18,15 @@ expected_repo=$(jq -r '.planning.settings.repo' "$CONFIG")
   || die "planning.settings.repo missing from $CONFIG — expected \"owner/name\", see config-schema.md"
 
 # GitHub Issues has only OPEN/CLOSED, so "in progress" is carried by a label.
-# Every label under this prefix is treated as a status marker and is mutually
-# exclusive — transition-to removes the others when it adds one.
+# The FIRST label under this prefix is read as the status, and transition-to
+# removes that one when it adds another; two status-prefixed labels on one issue
+# are not reconciled.
 status_prefix=$(jq -r '.planning.settings.statusLabelPrefix // "status:"' "$CONFIG")
+# jq's `//` defaults only null/false, so an explicit "" survives it — and then
+# startswith("") matches EVERY label, so the first label of any kind is read as
+# the status and transition-to strips it. Fail closed instead.
+[ -n "$status_prefix" ] \
+  || die "planning.settings.statusLabelPrefix is empty in $CONFIG — every label would be read as a status marker, see config-schema.md"
 
 expected_account=$(jq -r '.planning.settings.account' "$CONFIG")
 [ -n "$expected_account" ] && [ "$expected_account" != "null" ] \
