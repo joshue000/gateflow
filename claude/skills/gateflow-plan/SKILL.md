@@ -33,8 +33,9 @@ match command:
 
 ```
 config = read .gateflow/config.json   # error naming the missing field if absent/incomplete
-bash _gateflow-shared/adapters/planning-jira.sh ensure-account <config.planning.settings.site>
-  # fails closed here if acli is on the wrong account — see planning-adapter-contract.md
+adapter = _gateflow-shared/adapters/planning-{config.planning.backend}.sh
+bash $adapter ensure-account
+  # fails closed here if the active account is the wrong one — see planning-adapter-contract.md
 ```
 
 ## create-from-sdd
@@ -64,7 +65,7 @@ if proposal's apparent language doesn't match content_language (plain judgment, 
 
 # Epic from the proposal's own Intent/Scope — never paraphrase beyond trimming to fit
 epic_description = proposal's "## Intent" + "## Scope" sections, verbatim
-epic_key = planning-jira.sh create-ticket --type Epic \
+epic_key = $adapter create-ticket --type Epic \
              --summary "{proposal's title}" \
              --description-file <tmpfile containing epic_description>
 
@@ -73,7 +74,7 @@ epic_key = planning-jira.sh create-ticket --type Epic \
 # this is what feeds gateflow-ship's verbatim Test Plan extraction later.
 for phase in tasks.phases:
   story_description = phase.tasks (as a checklist) + "\n\n## Test Plan\n" + matching_scenarios(spec, phase)
-  story_key = planning-jira.sh create-ticket --type Story \
+  story_key = $adapter create-ticket --type Story \
                 --summary "{phase.name}" \
                 --description-file <tmpfile containing story_description> \
                 --parent epic_key
@@ -103,7 +104,8 @@ elif config.sddPersistence in ("openspec", "hybrid"):
 
 ```
 if epic_key is empty: error "usage: status <EPIC-KEY>"
-result = planning-jira.sh get-children-status epic_key
+adapter = _gateflow-shared/adapters/planning-{config.planning.backend}.sh
+result = $adapter get-children-status epic_key
 print "{epic_key}: {result.done}/{result.total} done"
 for child in result.children:
   print "  {child.key}  {child.status}  {child.summary}"
@@ -114,7 +116,7 @@ for child in result.children:
 | Situation | Action |
 |---|---|
 | No `.gateflow/config.json` | Stop, name the missing file, point at `config-schema.md` |
-| `ensure-account` fails | Stop with its exact message — never proceed on the wrong Jira account |
+| `ensure-account` fails | Stop with its exact message — never proceed on the wrong planning account |
 | No SDD proposal for the change | Stop, tell the user to run `/sdd-new` |
 | Proposal exists, no tasks yet | Stop, tell the user to run `/sdd-ff` |
 | A `create-ticket` call fails mid-loop | Stop, report which stories were already created (they're real Jira tickets — don't recreate them on retry, note in the mapping file what's already done) |

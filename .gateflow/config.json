@@ -9,10 +9,11 @@
     }
   },
   "planning": {
-    "backend": "jira",
+    "backend": "github",
     "settings": {
-      "site": "josue-am95.atlassian.net",
-      "projectKey": "GTF"
+      "repo": "joshue000/gateflow",
+      "statusLabelPrefix": "status:",
+      "account": "joshue000"
     }
   },
   "sddPersistence": "openspec",
@@ -20,6 +21,7 @@
   "peRoster": {
     "fallback": "pe-general",
     "pathRules": [
+      { "pattern": ".claude/hooks/protect-self-amendment.sh", "agent": "pe-governance" },
       { "pattern": "**/*.sh", "agent": "pe-bash" },
       { "pattern": "**/SKILL.md", "agent": "pe-governance" },
       { "pattern": "**/agents/*.md", "agent": "pe-governance" },
@@ -36,5 +38,9 @@
     "activeWork": ["In Progress"],
     "inReview": ["In Review"],
     "done": ["Done"]
+  },
+  "githubStatusCandidates": {
+    "activeWork": ["status:in-progress"],
+    "inReview": ["status:in-review"]
   }
 }

@@ -20,7 +20,9 @@ if branch == config.vcs.settings.defaultBaseBranch: stop — can't ship from the
 if `git status --porcelain` is non-empty:
   stop — ask the user to commit or stash manually (this skill never auto-stashes a to-be-shipped branch)
 
-key = branch matches "^([A-Z]+-\d+)" -> that key, else null
+adapter = _gateflow-shared/adapters/planning-{config.planning.backend}.sh
+branch_key_pattern = jira: "^([A-Z]+-\d+)" | github: "^(\d+)-"   # keyed on config.planning.backend
+key = branch matches branch_key_pattern -> that key, else null
 review_file = docs/gateflow/reviews/{key or slugify(branch)}-review.md
 if review_file missing:
   ask: run /gateflow-review first (recommended) | proceed anyway, noting "No review performed" | abort
@@ -76,12 +78,12 @@ if the PR was created (open-pr didn't fail):
       # if the delete fails: warn and keep going — cosmetic cleanup, never block a PR that's already open
 ```
 
-## Phase 5 — Jira transition
+## Phase 5 — Planning transition
 
 ```
 if key is not null:
-  bash _gateflow-shared/adapters/planning-jira.sh ensure-account <config.planning.settings.site>
-  planning-jira.sh transition-to key inReview
+  bash $adapter ensure-account
+  bash $adapter transition-to key inReview
   # a transition failure here warns and prints the manual fallback — never blocks the PR that's already open
 ```
 

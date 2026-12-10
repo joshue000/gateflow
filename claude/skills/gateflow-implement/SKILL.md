@@ -14,13 +14,15 @@ Initial input: `$ARGUMENTS`
 ## Phase 1 — Resolve the ticket
 
 ```
-key = match($ARGUMENTS, /^[A-Z]+-\d+$/)
+config = read .gateflow/config.json
+adapter = _gateflow-shared/adapters/planning-{config.planning.backend}.sh
+key_pattern = jira: /^[A-Z]+-\d+$/ | github: /^#?\d+$/   # keyed on config.planning.backend
+key = match($ARGUMENTS, key_pattern)
 if key is null: ask user for the ticket key; retry
 
-config = read .gateflow/config.json
-bash _gateflow-shared/adapters/planning-jira.sh ensure-account <config.planning.settings.site>
-ticket = planning-jira.sh get-ticket key
-if ticket is null: stop — "{key} not found, or wrong Jira account"
+bash $adapter ensure-account
+ticket = $adapter get-ticket key
+if ticket is null: stop — "{key} not found, or wrong {config.planning.backend} account"
 
 present a 3-line summary (summary, status, description excerpt); confirm with user before continuing
 ```
@@ -32,13 +34,13 @@ if `git status --porcelain` is non-empty:
   ask: commit first (exit) | stash with a named ref (restore at End) | abort
   never stash/discard without this explicit choice
 
-base = config.vcs.settings.defaultBaseBranch, else planning-jira.sh default-branch result
+base = config.vcs.settings.defaultBaseBranch, else $adapter default-branch result
 git checkout base && git pull --ff-only origin base
 slug = lowercase(ticket.summary) -> [a-z0-9]+ joined by '-', capped at 8 words
 branch = "{key}-{slug}"
 git checkout -b branch
 
-planning-jira.sh transition-to key activeWork
+bash $adapter transition-to key activeWork
 ```
 
 ## Phase 3 — Scout + plan (hard approval gate)
@@ -60,7 +62,7 @@ present the plan. HARD STOP:
   a revision request loops back into this phase (uncapped) — never silently reinterpret feedback
 
 once approved, before Phase 4 starts:
-  result = planning-jira.sh add-comment key --body-file docs/gateflow/plans/{key}-plan.md
+  result = $adapter add-comment key --body-file docs/gateflow/plans/{key}-plan.md
   if add-comment fails: stop — Phase 4 must not begin without add-comment having succeeded
     (gateflow-ship's later plan-file deletion trusts the plan's content is already safely persisted
     in Jira; it never reads plan_comment_id itself — that id is only used within this same run, by
@@ -109,10 +111,10 @@ if work grows beyond the approved plan's scope:
         plan_comment_id, and warn the user a duplicate plan comment may now exist on the ticket
         — that comment already holds the current plan content, so skip the update-comment call below
     if plan_comment_id was already set, or was just recovered via the search above (i.e. not the
-      fresh-add-comment fallback): planning-jira.sh update-comment key --id plan_comment_id
+      fresh-add-comment fallback): $adapter update-comment key --id plan_comment_id
       --body-file docs/gateflow/plans/{key}-plan.md
       (same comment stays current — never a second, orphaning-the-first comment)
-      if update-comment fails: stop — surface it, don't silently continue with a stale Jira copy of the plan
+      if update-comment fails: stop — surface it, don't silently continue with a stale remote copy of the plan
 ```
 
 ## End

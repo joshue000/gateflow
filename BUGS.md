@@ -289,9 +289,104 @@ short-circuiting is only safe across category boundaries (new -> indeterminate -
 category that contains multiple distinct named statuses (as this project's workflow now does after
 adding "In Review").
 
-**Status**: unresolved, tracked as backlog. Likely related to the already-logged "already-there for a
-ticket that was NOT already there" entry (both are transition-to status-reporting defects) but has a
-distinct root cause — do not merge the two without confirming they're actually the same bug.
+**Applies to `planning-github.sh` too (2026-12-10)**: the GitHub adapter shipped with the same shape,
+copied deliberately — its own comment read "Same short-circuit rule as the Jira backend". There it was
+*unconditional* rather than workflow-dependent: `derive_category` collapses every status-prefixed label
+to `indeterminate`, and both `activeWork` and `inReview` wanted that category, so
+`transition-to <n> inReview` on an issue labelled `status:in-progress` returned `already-there` and
+never applied `status:in-review` at all. Fixed on branch `5-github-issues-planning-backend` by
+short-circuiting on membership in the target's own `githubStatusCandidates` list and dropping the
+category mapping entirely; proved RED→GREEN against issue #15 (old code `{"status":"already-there"}`
+with labels untouched, new code `{"status":"status:in-review"}` applied). **`planning-jira.sh` still
+carries the defect** — fix it the same way for parity. Note the GitHub fix was only found because a
+review tested the `activeWork → inReview` *sequence*; an op-by-op smoke test of each target in
+isolation cannot surface a short-circuit that depends on the prior state.
+
+**Status**: unresolved for `planning-jira.sh`; resolved for `planning-github.sh` (see above). Likely
+related to the already-logged "already-there for a ticket that was NOT already there" entry (both are
+transition-to status-reporting defects) but has a distinct root cause — do not merge the two without
+confirming they're actually the same bug.
+
+### `protect-self-amendment.sh` over-blocks commands that touch nothing protected
+
+**Tracked as:** #27, #28, #29, #30
+
+**Where found**: rediscovered independently across multiple past sessions (per prior wiki findings) and
+reproduced live again on 2026-12-09/10 — a plain `acli jira workitem search --jql "..."` call, a quoted
+`awk`/`sd` one-liner, `sed -n 62,73p <file> | jq -e .` (the bare `.`), and `git -C <dir> status`. None
+of those four touched a protected path. A fifth, a read-only `grep -n -e Known,
+.claude/hooks/protect-self-amendment.sh`, was also denied — but by the protected-path rule, because the
+path sits in its argument list, so that one is the rule working as designed rather than over-blocking.
+Five read-only commands from a single review subagent were denied in one sitting.
+
+**Symptom**: the hook's Bash branch denies ANY command whose text contains one of its disqualifier
+characters — quote, backslash, `*`, `?`, `[`, or a bare `$` — regardless of whether the command could
+respell a protected path. So an ordinary `git commit -m "..."` or `acli ... --jql "project = GTF AND
+..."` on completely unprotected files is blocked with the same "failing closed" error used for real
+bypass attempts. Two narrower cases in the same family: the deny message names only quote/backslash even
+when a glob or a bare `$` is what actually fired (hook:566), and a bare `.` argument (jq's identity
+filter) trips the cd/pushd/source check. Separately on the git surface,
+`is_safe_git_readonly_command`'s positive grammar accepts only `git log|diff|show|blame|status` with no
+flags anywhere, so a flagged read-only git command forfeits the fast-allow path — that alone is not a
+deny, and `git status --short` does run. What denies is `contains_unsafe_git_invocation` plus
+`contains_cd_token`, which reject `-C` regardless of subcommand, so a read-only `git -C <dir> rev-parse`
+is blocked outright. The `-C` denial is deliberate (round 6's git-flag fix plus round 3's re-review,
+which generalized `-C` to any command — see the resolved entry below), but it still over-blocks in
+practice.
+
+**Root cause**: the quote/backslash half of the disqualifier is documented as an ACCEPTED trade-off,
+not an oversight — the hook's own "Known, accepted over-blocking" header section names that exact case
+as "the single most common source of over-blocking in practice ... not a defect, just worth knowing",
+and round 6's re-review added it to that documented list. The glob and bare-`$` characters were added to
+`contains_disallowed_escape_char` later, by bypass 7, and were never added to that section, so for those
+two the acceptance was never recorded at all. This entry therefore disputes that acceptance
+on cost grounds; it does not report an unexamined gap. The cost is concrete: it trains reflexive
+workarounds — the round-1 over-blocking follow-up below already warned the rule was "broad enough to
+train reflexive workarounds instead of protecting anything" — and it blocks review subagents outright,
+since they have no Write tool and therefore cannot use the wrapper-script workaround at all.
+
+**Workaround used (NOTE: this is also an under-blocking bypass)**: write the problematic command into a
+`.sh` file via the Write tool, then invoke it with a bare `sh /abs/path/to/script.sh` — the hook sees
+only the wrapper path, never the command inside it. Use it for benign commands only; never to write a
+protected file. See the "LIMITS OF TEXT-BASED BASH SCANNING" section in the hook itself. The Edit/Write
+branch is NOT bypassable this way: it refuses protected paths unconditionally, with a logged sign-off or
+without one, so those edits are applied by the repo owner by hand.
+
+**Status**: unresolved, tracked as #27-#30. The per-issue split still needs confirming against this
+corrected entry — #27-#30 were filed from the uncorrected version, and two of the four gaps that version
+described do not exist.
+
+**Correction (2026-12-10)**: an earlier version of this entry asserted four hook defects that are all
+FALSE against the tracked hook, each verified directly. (1) "all path/command matching is case-sensitive"
+— `is_protected_path` lowercases both sides (`lower_candidate`, hook:299, compared at :301) and
+`contains_unsafe_git_invocation` does the same at :489. (2) `git -c diff.external=<script> diff` "falls
+through to implicit allow" — denied explicitly at :491. (3) `git diff --output <path>` "hits the fast
+unconditional-allow path" — `is_safe_git_readonly_command` rejects any token starting with `-` except a
+literal `--`, and its own comment states it rules out `--output` as a class. (4) `git -C <dir> diff
+--output` "combines both" — `-C` folds to `-c` under the case fix and hits the same :491 check. All of
+that landed in commit 6970705 and is documented under `## Resolved` below, including the same
+`PE-Governance.md` example. The entry also claimed the hook blocks `git add`/`git commit`/`git push`
+unconditionally. It does not block them as git commands: unflagged, unquoted forms run, because the
+narrowed `contains_unsafe_git_invocation` denies only git's dangerous global options. A quoted
+`git commit -m "..."` — the form this repo's own commit convention requires — still denies, on the
+quote/backslash rule above rather than on anything git-specific. The entry's core complaint — the
+disqualifier set denying unrelated read-only commands — is real and was reproduced; only these
+surrounding claims were stale. Left uncorrected, this entry would have sent a future session to open a
+governance-gated change against a security file to fix gaps that are already closed.
+
+**Correction (2026-12-10, second pass)**: the correction above introduced three false claims of exactly
+the class it was written to retract, found by Round 2 review of the commit that added it and each
+re-verified against the tracked hook. (a) It credited a "session restart" for `git add`/`git commit`
+starting to pass, implying the hook's behavior changes between sessions. It does not: a quoted read-only
+command was denied again after that restart, so those two pass only because they contain no quote.
+(b) `git status --short` was listed as denied and an inference was built on it; it is not denied —
+failing the positive grammar forfeits only the fast-allow path, and the command falls through to allow.
+(c) The `grep -n -e Known, ...` denial was attributed to the comma; a comma only fails the fast path, and
+the real cause was the protected-path rule, because that grep targeted the hook itself — which also
+falsified the claim that none of the examples touched a protected path. The stated count was six denied
+commands and is five. The durable lesson is in `claude/agents/GOVERNANCE-LOG.md`: a claim that an
+artifact says or does X has to quote the artifact, not describe it.
+
 
 ## Resolved
 

@@ -355,4 +355,168 @@ Reason: Comment-only fix — bypass 7's own heading said "round 6's dedicated ad
         file is recorded here regardless of size or content type — precedent already set by the
         2026-09-14 14:08 entry (a comment-only artifact removal).
 -->
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: Josue — explicit, standalone sign-off in chat ("dale, aprobado, 10 horas por semana,
+               firmo el flip del config"), naming this config change specifically after the exact
+               before/after was presented. Not inferred from a broader approval.
+Date: 2026-12-09
+Files: .gateflow/config.json
+Reason: Migrates this repo's own planning backend from Jira to GitHub Issues. The Jira work-item data
+        for both josue-am95.atlassian.net projects (GTF and FTE) was deleted and is unrecoverable —
+        the project shells still list via `acli jira project list`, but every `workitem view` returns
+        "Issue does not exist or you do not have permission to see it" (verified against GTF-1, GTF-4,
+        FTE-1/2/3). gateflow dogfoods its own SDLC, so with no readable tracker this repo could not run
+        gateflow-plan/implement/ship against its own work at all.
+
+        Applied change, exactly: planning.backend "jira" -> "github"; planning.settings replaced from
+        {site, projectKey} to {repo: "joshue000/gateflow", statusLabelPrefix: "status:"}; new top-level
+        githubStatusCandidates {activeWork: ["status:in-progress"], inReview: ["status:in-review"]}.
+        The retired Jira values are preserved here for the record: site "josue-am95.atlassian.net",
+        projectKey "GTF". jiraStatusCandidates is deliberately LEFT IN PLACE — removing it is a cleanup
+        outside the scope of what was signed off, and it is inert while planning.backend is "github".
+
+        No-weakening analysis (required by CLAUDE.md's rule that no change to a protected file may
+        bypass or weaken another rule in the set): this change touches only the planning-backend
+        selection. It does not alter peRoster.fallback or any peRoster.pathRules entry — notably the
+        rules routing .claude/settings.json, .gateflow/config.json, CLAUDE.md, **/SKILL.md,
+        **/agents/*.md and **/pe-agent-template.md to pe-governance are untouched, so every protected
+        file keeps its governance reviewer. It does not touch .claude/settings.json's ask rules, the
+        protect-self-amendment.sh hook, or the set of six protected files. The replacement backend is
+        additive, not a loosening: adapters/planning-github.sh implements the same seven ops under the
+        same contract, including the same fail-closed ensure-account discipline (it compares
+        `gh repo view --json nameWithOwner` against planning.settings.repo and refuses on mismatch,
+        never auto-switching — the same rule planning-jira.sh applies to acli's active site).
+
+        Application note: protect-self-amendment.sh correctly REFUSED the agent's Edit call against
+        this file ("requires explicit human sign-off, logged in claude/agents/GOVERNANCE-LOG.md"), so
+        the repo owner applies the edit directly. That refusal is the hook working as designed, not a
+        defect. No "commit hash to follow" placeholder is used here on purpose: that placeholder was
+        left unfilled four separate times in this log's history (see the 6970705 and 17586b0 backfill
+        entries, which flag the 3rd and 4th occurrence), so this entry is instead committed together
+        with the config change it describes, making git history the citation directly.
+-->
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: Josue — explicit, standalone sign-off in chat ("dale, autorizo ambas entradas"), given in
+               answer to a question that named exactly these two entries and nothing else. Not inferred
+               from any broader approval: the same session's authorization to close #57 and #54 "aqui
+               mismo" was treated as NOT covering this file.
+Date: 2026-12-10
+Files: .gateflow/config.json
+Reason: Two additions, both hardening, applied by the repo owner by hand (see the application note
+        below). (1) planning.settings.account — the gh login that must be active. The GitHub
+        ensure-account previously compared `gh repo view --json nameWithOwner` against
+        planning.settings.repo, which is a fact about the CHECKOUT, not about who is authenticated;
+        `gh auth status` only asserts that someone is. gateflow is a public repo, so `gh repo view`
+        succeeds for any authenticated login, and a wrong `gh auth switch` active in the right checkout
+        passed the gate while add-comment/create-ticket then wrote under the wrong identity. The
+        adapter now compares `gh api user --jq .login` against this key and refuses on mismatch, never
+        auto-switching, and checks reachability of the CONFIGURED repo rather than cwd's remote.
+        (2) A peRoster.pathRules entry routing .claude/hooks/protect-self-amendment.sh to
+        pe-governance, inserted as pathRules[0]. Ordering is load-bearing: pathRules is
+        first-match-wins and the pre-existing `**/*.sh` -> pe-bash rule sat first, so the 6th protected
+        file — the one CLAUDE.md singles out as the one that "must guard itself too" — was routed to
+        the shell specialist instead of the governance reviewer. Behind `**/*.sh` the new rule would
+        never fire.
+
+        No-weakening analysis (required by CLAUDE.md's rule that no change to a protected file may
+        bypass or weaken another rule in the set): both additions are strictly additive and both
+        tighten. (1) adds a new fail-closed precondition — the adapter dies with a schema-citing
+        message when the key is absent, so it cannot silently fall back to the weaker check. (2) adds
+        a routing rule that moves one file from a less specific reviewer to its governance reviewer; no
+        existing pathRules entry was removed, reordered relative to the others, or retargeted, and
+        peRoster.fallback is untouched. Neither touches .claude/settings.json's ask rules, the hook
+        itself, or the set of six protected files. jiraStatusCandidates and the retired Jira settings
+        were left exactly as the previous entry left them — removing them remains outside what was
+        signed off.
+
+        Verified after application, not assumed: `jq -e type .gateflow/config.json` -> "object";
+        `.planning.settings.account` -> "joshue000"; `.peRoster.pathRules[0]` ->
+        {"pattern":".claude/hooks/protect-self-amendment.sh","agent":"pe-governance"}. The adapter's
+        new gate was then exercised live: `planning-github.sh ensure-account` -> {"ok":true}.
+
+        Application note: protect-self-amendment.sh refused the agent's Edit against this config even
+        WITH this sign-off already given — the hook cannot read consent, so its Edit/Write branch fails
+        closed unconditionally and the repo owner applies the change by hand. Same as the previous
+        entry. This is the hook working as designed. Committed together with the change it describes,
+        so git history is the citation; no "commit hash to follow" placeholder (that placeholder has
+        been left unfilled four times in this log's history).
+-->
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: n/a — correction of this log's own prior entry, not a change to a protected file.
+               Recorded per the append-only rule: the entry being corrected is left unchanged.
+Date: 2026-12-10
+Files: claude/agents/GOVERNANCE-LOG.md (this file)
+Reason: The #14 planning-backend flip entry above contains two factual claims that are FALSE, both
+        surfaced by gateflow-review Round 1 on branch 5-github-issues-planning-backend and then
+        verified directly against the tracked files.
+
+        (1) It states the GitHub adapter keeps "the same fail-closed ensure-account discipline (it
+        compares `gh repo view --json nameWithOwner` against planning.settings.repo ... the same rule
+        planning-jira.sh applies to acli's active site)". That is not the same rule. planning-jira.sh
+        parses the AUTHENTICATED site out of `acli jira auth status`; the GitHub version compared the
+        cwd's git remote and never read the account identity at all, so it failed OPEN on exactly the
+        work/personal-credential mix-up the contract's ensure-account section exists to prevent. Fixed
+        by the entry immediately above; planning-adapter-contract.md's own wording, which repeated the
+        claim at its GitHub-backend section and op-mapping table, has been corrected to match.
+
+        (2) Its no-weakening analysis states that because no peRoster.pathRules entry was altered,
+        "every protected file keeps its governance reviewer". It did not. pathRules is first-match-wins
+        and `**/*.sh` -> pe-bash was pathRules[0], so .claude/hooks/protect-self-amendment.sh — a
+        protected file — matched the shell specialist, not pe-governance. The claim was false at the
+        time it was written, for the one protected file CLAUDE.md flags as needing to guard itself.
+        Fixed by the entry immediately above.
+
+        Process note: both false claims sat inside a no-weakening analysis, which is the part of an
+        entry a future reader is most likely to trust without re-deriving. A no-weakening analysis that
+        asserts a property ("every protected file keeps its governance reviewer") has to be checked
+        against the actual ordered rule list, not against the diff — a change that alters nothing can
+        still leave such a property false.
+-->
+
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: n/a — correction of this log's own prior entry, not a change to a protected file.
+               Recorded per the append-only rule: the entry being corrected is left unchanged.
+Date: 2026-12-10
+Files: claude/agents/GOVERNANCE-LOG.md (this file),
+       claude/skills/_gateflow-shared/planning-adapter-contract.md
+Reason: The correction entry immediately above is itself false in one claim, surfaced by
+        gateflow-review Round 2 on branch 5-github-issues-planning-backend — independently by
+        pe-governance and tech-writer — and then verified against the artifact.
+
+        It states that planning-adapter-contract.md's wording "which repeated the claim at its
+        GitHub-backend section and op-mapping table, has been corrected to match". The prose section
+        was corrected. The op-mapping table was NOT. Verbatim, at the time that entry was written:
+
+          grep -n 'ensure-account' claude/skills/_gateflow-shared/planning-adapter-contract.md
+          111:| `ensure-account` | `gh auth status`, then `gh repo view --json nameWithOwner` |
+
+        That row still documented the bare `gh repo view` with no `--repo` — the exact failing-open
+        check the entry condemns — and never mentioned `gh api user`. It is the scannable half of the
+        contract and the part a future backend author copies, so the uncorrected row outweighed the
+        corrected prose. Row 111 now reads, verbatim after the fix:
+
+          | `ensure-account` | `gh auth status`, then `gh api user --jq .login` compared against
+          `planning.settings.account`, then `gh repo view "<planning.settings.repo>" --json
+          nameWithOwner` for reachability. The bare `gh repo view` with no `--repo` is NOT the check:
+          it resolves cwd's remote and succeeds for any authenticated account on a public repo, so it
+          cannot see the wrong login |
+
+        Process note, and the reason this is the second false verification claim in two consecutive
+        entries: the accurate parts of the previous entry are the ones that quote the artifact (its
+        `jq` receipts for planning.settings.account and peRoster.pathRules[0], both of which survived
+        Round 2 checking). The false part is the one that DESCRIBES a fix in prose. From here, any
+        claim in this log of the form "X has been corrected" carries the verbatim post-fix line and
+        the command that read it. A description of a fix is not evidence of a fix.
+
+        Three further false claims of the same class, all authored in this branch and all now
+        corrected, are recorded where they live rather than duplicated here: BUGS.md's hook entry
+        (three claims, see its second-pass Correction block), and schema/config.schema.json plus
+        config-schema.md (a cross-repo restriction ensure-account does not implement). None of those
+        files is governance-protected, so they are ordinary review-gated fixes; they are named here
+        only because they share one cause with the defect above.
+-->
 ```
