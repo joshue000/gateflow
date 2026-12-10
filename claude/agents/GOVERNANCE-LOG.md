@@ -396,4 +396,84 @@ Reason: Migrates this repo's own planning backend from Jira to GitHub Issues. Th
         entries, which flag the 3rd and 4th occurrence), so this entry is instead committed together
         with the config change it describes, making git history the citation directly.
 -->
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: Josue — explicit, standalone sign-off in chat ("dale, autorizo ambas entradas"), given in
+               answer to a question that named exactly these two entries and nothing else. Not inferred
+               from any broader approval: the same session's authorization to close #57 and #54 "aqui
+               mismo" was treated as NOT covering this file.
+Date: 2026-12-10
+Files: .gateflow/config.json
+Reason: Two additions, both hardening, applied by the repo owner by hand (see the application note
+        below). (1) planning.settings.account — the gh login that must be active. The GitHub
+        ensure-account previously compared `gh repo view --json nameWithOwner` against
+        planning.settings.repo, which is a fact about the CHECKOUT, not about who is authenticated;
+        `gh auth status` only asserts that someone is. gateflow is a public repo, so `gh repo view`
+        succeeds for any authenticated login, and a wrong `gh auth switch` active in the right checkout
+        passed the gate while add-comment/create-ticket then wrote under the wrong identity. The
+        adapter now compares `gh api user --jq .login` against this key and refuses on mismatch, never
+        auto-switching, and checks reachability of the CONFIGURED repo rather than cwd's remote.
+        (2) A peRoster.pathRules entry routing .claude/hooks/protect-self-amendment.sh to
+        pe-governance, inserted as pathRules[0]. Ordering is load-bearing: pathRules is
+        first-match-wins and the pre-existing `**/*.sh` -> pe-bash rule sat first, so the 6th protected
+        file — the one CLAUDE.md singles out as the one that "must guard itself too" — was routed to
+        the shell specialist instead of the governance reviewer. Behind `**/*.sh` the new rule would
+        never fire.
+
+        No-weakening analysis (required by CLAUDE.md's rule that no change to a protected file may
+        bypass or weaken another rule in the set): both additions are strictly additive and both
+        tighten. (1) adds a new fail-closed precondition — the adapter dies with a schema-citing
+        message when the key is absent, so it cannot silently fall back to the weaker check. (2) adds
+        a routing rule that moves one file from a less specific reviewer to its governance reviewer; no
+        existing pathRules entry was removed, reordered relative to the others, or retargeted, and
+        peRoster.fallback is untouched. Neither touches .claude/settings.json's ask rules, the hook
+        itself, or the set of six protected files. jiraStatusCandidates and the retired Jira settings
+        were left exactly as the previous entry left them — removing them remains outside what was
+        signed off.
+
+        Verified after application, not assumed: `jq -e type .gateflow/config.json` -> "object";
+        `.planning.settings.account` -> "joshue000"; `.peRoster.pathRules[0]` ->
+        {"pattern":".claude/hooks/protect-self-amendment.sh","agent":"pe-governance"}. The adapter's
+        new gate was then exercised live: `planning-github.sh ensure-account` -> {"ok":true}.
+
+        Application note: protect-self-amendment.sh refused the agent's Edit against this config even
+        WITH this sign-off already given — the hook cannot read consent, so its Edit/Write branch fails
+        closed unconditionally and the repo owner applies the change by hand. Same as the previous
+        entry. This is the hook working as designed. Committed together with the change it describes,
+        so git history is the citation; no "commit hash to follow" placeholder (that placeholder has
+        been left unfilled four times in this log's history).
+-->
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: n/a — correction of this log's own prior entry, not a change to a protected file.
+               Recorded per the append-only rule: the entry being corrected is left unchanged.
+Date: 2026-12-10
+Files: claude/agents/GOVERNANCE-LOG.md (this file)
+Reason: The #14 planning-backend flip entry above contains two factual claims that are FALSE, both
+        surfaced by gateflow-review Round 1 on branch 5-github-issues-planning-backend and then
+        verified directly against the tracked files.
+
+        (1) It states the GitHub adapter keeps "the same fail-closed ensure-account discipline (it
+        compares `gh repo view --json nameWithOwner` against planning.settings.repo ... the same rule
+        planning-jira.sh applies to acli's active site)". That is not the same rule. planning-jira.sh
+        parses the AUTHENTICATED site out of `acli jira auth status`; the GitHub version compared the
+        cwd's git remote and never read the account identity at all, so it failed OPEN on exactly the
+        work/personal-credential mix-up the contract's ensure-account section exists to prevent. Fixed
+        by the entry immediately above; planning-adapter-contract.md's own wording, which repeated the
+        claim at its GitHub-backend section and op-mapping table, has been corrected to match.
+
+        (2) Its no-weakening analysis states that because no peRoster.pathRules entry was altered,
+        "every protected file keeps its governance reviewer". It did not. pathRules is first-match-wins
+        and `**/*.sh` -> pe-bash was pathRules[0], so .claude/hooks/protect-self-amendment.sh — a
+        protected file — matched the shell specialist, not pe-governance. The claim was false at the
+        time it was written, for the one protected file CLAUDE.md flags as needing to guard itself.
+        Fixed by the entry immediately above.
+
+        Process note: both false claims sat inside a no-weakening analysis, which is the part of an
+        entry a future reader is most likely to trust without re-deriving. A no-weakening analysis that
+        asserts a property ("every protected file keeps its governance reviewer") has to be checked
+        against the actual ordered rule list, not against the diff — a change that alters nothing can
+        still leave such a property false.
+-->
+
 ```

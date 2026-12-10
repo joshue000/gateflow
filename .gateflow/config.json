@@ -12,7 +12,8 @@
     "backend": "github",
     "settings": {
       "repo": "joshue000/gateflow",
-      "statusLabelPrefix": "status:"
+      "statusLabelPrefix": "status:",
+      "account": "joshue000"
     }
   },
   "sddPersistence": "openspec",
@@ -20,6 +21,7 @@
   "peRoster": {
     "fallback": "pe-general",
     "pathRules": [
+      { "pattern": ".claude/hooks/protect-self-amendment.sh", "agent": "pe-governance" },
       { "pattern": "**/*.sh", "agent": "pe-bash" },
       { "pattern": "**/SKILL.md", "agent": "pe-governance" },
       { "pattern": "**/agents/*.md", "agent": "pe-governance" },
