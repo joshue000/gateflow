@@ -97,7 +97,9 @@ gh label create "type:bug" --repo you/my-app
 ```
 
 Note `planning.settings.repo` and `vcs.settings.owner`/`.repo` are configured separately even when they
-point at the same repository — the planning and VCS adapter contracts are independent seams. They must
-still resolve to the **same** repo, though: `ensure-account` checks `planning.settings.repo` is reachable
-as `planning.settings.account`, and every op passes it as `--repo`, so issues in a repo separate from the
-code are **not** supported by this backend.
+point at the same repository — the planning and VCS adapter contracts are independent seams. Nothing
+enforces that they match: `ensure-account` only checks `planning.settings.repo` is reachable as
+`planning.settings.account`, and every op passes that same configured value as `--repo`, so a separate
+issues repo the account can reach passes every gate. Whether the rest of the workflow survives the split
+is untested, though — `gateflow-ship` links the PR to the issue — so treat same-repo as the only
+supported setup by convention, not by a gate.

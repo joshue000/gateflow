@@ -476,4 +476,47 @@ Reason: The #14 planning-backend flip entry above contains two factual claims th
         still leave such a property false.
 -->
 
+
+<!-- GOVERNANCE-CHANGE
+Authorized by: n/a — correction of this log's own prior entry, not a change to a protected file.
+               Recorded per the append-only rule: the entry being corrected is left unchanged.
+Date: 2026-12-10
+Files: claude/agents/GOVERNANCE-LOG.md (this file),
+       claude/skills/_gateflow-shared/planning-adapter-contract.md
+Reason: The correction entry immediately above is itself false in one claim, surfaced by
+        gateflow-review Round 2 on branch 5-github-issues-planning-backend — independently by
+        pe-governance and tech-writer — and then verified against the artifact.
+
+        It states that planning-adapter-contract.md's wording "which repeated the claim at its
+        GitHub-backend section and op-mapping table, has been corrected to match". The prose section
+        was corrected. The op-mapping table was NOT. Verbatim, at the time that entry was written:
+
+          grep -n 'ensure-account' claude/skills/_gateflow-shared/planning-adapter-contract.md
+          111:| `ensure-account` | `gh auth status`, then `gh repo view --json nameWithOwner` |
+
+        That row still documented the bare `gh repo view` with no `--repo` — the exact failing-open
+        check the entry condemns — and never mentioned `gh api user`. It is the scannable half of the
+        contract and the part a future backend author copies, so the uncorrected row outweighed the
+        corrected prose. Row 111 now reads, verbatim after the fix:
+
+          | `ensure-account` | `gh auth status`, then `gh api user --jq .login` compared against
+          `planning.settings.account`, then `gh repo view "<planning.settings.repo>" --json
+          nameWithOwner` for reachability. The bare `gh repo view` with no `--repo` is NOT the check:
+          it resolves cwd's remote and succeeds for any authenticated account on a public repo, so it
+          cannot see the wrong login |
+
+        Process note, and the reason this is the second false verification claim in two consecutive
+        entries: the accurate parts of the previous entry are the ones that quote the artifact (its
+        `jq` receipts for planning.settings.account and peRoster.pathRules[0], both of which survived
+        Round 2 checking). The false part is the one that DESCRIBES a fix in prose. From here, any
+        claim in this log of the form "X has been corrected" carries the verbatim post-fix line and
+        the command that read it. A description of a fix is not evidence of a fix.
+
+        Three further false claims of the same class, all authored in this branch and all now
+        corrected, are recorded where they live rather than duplicated here: BUGS.md's hook entry
+        (three claims, see its second-pass Correction block), and schema/config.schema.json plus
+        config-schema.md (a cross-repo restriction ensure-account does not implement). None of those
+        files is governance-protected, so they are ordinary review-gated fixes; they are named here
+        only because they share one cause with the defect above.
+-->
 ```

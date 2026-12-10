@@ -108,7 +108,7 @@ three node IDs resolved per transition, and a `project` token scope.
 
 | Op | `gh` mapping |
 |---|---|
-| `ensure-account` | `gh auth status`, then `gh repo view --json nameWithOwner` |
+| `ensure-account` | `gh auth status`, then `gh api user --jq .login` compared against `planning.settings.account`, then `gh repo view "<planning.settings.repo>" --json nameWithOwner` for reachability. The bare `gh repo view` with no `--repo` is NOT the check: it resolves cwd's remote and succeeds for any authenticated account on a public repo, so it cannot see the wrong login |
 | `get-ticket` | `gh issue view <N> --json number,title,body,state,labels`, category synthesized per the table above |
 | `transition-to` | `done` → `gh issue close`. Otherwise walk configured `githubStatusCandidates.<target>[]` via `gh issue edit --add-label <candidate> [--remove-label <incumbent>]` |
 | `add-comment` | `gh issue comment <N> --body-file F`, id parsed from the returned URL's `#issuecomment-<id>` fragment |
