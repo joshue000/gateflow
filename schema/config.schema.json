@@ -25,13 +25,25 @@
       "type": "object",
       "required": ["backend", "settings"],
       "properties": {
-        "backend": { "type": "string", "enum": ["jira"] },
+        "backend": { "type": "string", "enum": ["jira", "github"] },
         "settings": {
           "type": "object",
-          "required": ["site", "projectKey"],
           "properties": {
-            "site": { "type": "string", "description": "e.g. yoursite.atlassian.net" },
-            "projectKey": { "type": "string" },
+            "site": { "type": "string", "description": "jira only: e.g. yoursite.atlassian.net" },
+            "projectKey": { "type": "string", "description": "jira only" },
+            "repo": {
+              "type": "string",
+              "description": "github only: \"owner/name\". ensure-account compares this against the repo gh resolves, so issues cannot live in a separate repo from the code."
+            },
+            "account": {
+              "type": "string",
+              "description": "github only: the gh login that must be active. ensure-account compares it against `gh api user --jq .login` and refuses on mismatch, never auto-switching."
+            },
+            "statusLabelPrefix": {
+              "type": "string",
+              "default": "status:",
+              "description": "github only: labels under this prefix carry the status GitHub Issues has no field for. Must not be empty — every label would become a status marker."
+            },
             "testPlanSource": {
               "type": "string",
               "default": "description-heading:Test Plan",
@@ -39,7 +51,17 @@
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "backend": { "const": "jira" } }, "required": ["backend"] },
+          "then": { "properties": { "settings": { "required": ["site", "projectKey"] } } }
+        },
+        {
+          "if": { "properties": { "backend": { "const": "github" } }, "required": ["backend"] },
+          "then": { "properties": { "settings": { "required": ["repo", "account"] } } }
+        }
+      ]
     },
     "sddPersistence": {
       "type": "string",
@@ -82,6 +104,15 @@
         "activeWork": { "type": "array", "items": { "type": "string" } },
         "inReview": { "type": "array", "items": { "type": "string" } },
         "done": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "githubStatusCandidates": {
+      "type": "object",
+      "required": ["activeWork", "inReview"],
+      "description": "github only: the status:* labels transition-to walks per semantic target. No `done` key — target `done` closes the issue instead of applying a label.",
+      "properties": {
+        "activeWork": { "type": "array", "items": { "type": "string" } },
+        "inReview": { "type": "array", "items": { "type": "string" } }
       }
     },
     "tierClassifier": {
